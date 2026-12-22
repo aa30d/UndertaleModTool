@@ -18,6 +18,17 @@
     <NoWarn>1591</NoWarn>
   </PropertyGroup>
 
+  <!-- Opt-in (-p:ProotCompatible=true): makes the build run under proot on Android (e.g. Termux + proot-distro) -->
+  <PropertyGroup Condition="'$(ProotCompatible)' == 'true'">
+    <!-- Minimal proot images ship without libicu -->
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(ProotCompatible)' == 'true'">
+    <!-- Android's address space is too small for the GC's default 256 GB reservation, which fails with 0x8007000E.
+         7 GB cap; can be overridden with the DOTNET_GCHeapHardLimit environment variable (hexadecimal). -->
+    <RuntimeHostConfigurationOption Include="System.GC.HeapHardLimit" Value="7516192768" />
+  </ItemGroup>
+
   <ItemGroup>
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp.Scripting" Version="5.9.0" />
     <PackageReference Include="Newtonsoft.Json" Version="13.0.4" />

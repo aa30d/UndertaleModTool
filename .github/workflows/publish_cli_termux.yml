@@ -1,0 +1,70 @@
+name: Publish CLI (Termux proot arm64)
+
+on:
+  push:
+    paths:
+      - .github/workflows/publish_cli_termux.yml
+      - build-termux-arm64.sh
+      - Underanalyzer
+      - UndertaleModCli/**
+      - UndertaleModLib/**
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  publish_cli_termux:
+    runs-on: ubuntu-24.04-arm
+
+    steps:
+    - uses: actions/checkout@v7
+      with:
+        submodules: true
+    - name: Setup .NET
+      uses: actions/setup-dotnet@v6
+      with:
+        dotnet-version: 10.0.x
+    - name: Build
+      run: ./build-termux-arm64.sh
+    - name: Smoke test under proot in a clean Ubuntu
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y proot
+        rootfs="$RUNNER_TEMP/rootfs"
+        mkdir "$rootfs"
+        docker export "$(docker create ubuntu:24.04)" | tar -x -C "$rootfs" --exclude='dev/*'
+        tar -xzf bin/UTMT_CLI-linux-arm64-proot.tar.gz -C "$rootfs/root"
+
+        cat > "$rootfs/root/smoke.csx" <<'EOF'
+        long limit = GC.GetGCMemoryInfo().TotalAvailableMemoryBytes;
+        if (limit > 7516192768) throw new Exception($"GC heap limit is not applied: {limit}");
+
+        // Exercises the native ImageMagick library
+        using var image = new ImageMagick.MagickImage(ImageMagick.MagickColors.Red, 4, 4);
+        if (image.ToByteArray(ImageMagick.MagickFormat.Png).Length == 0) throw new Exception("PNG encoding failed");
+
+        CodeImportGroup group = new(Data);
+        group.QueueReplace("gml_Script_smoke", "return 1234;");
+        group.Import();
+        EOF
+
+        cat > "$rootfs/root/smoke.sh" <<'EOF'
+        set -eux
+        cd /root
+        cli=./UTMT_CLI-linux-arm64-proot/UndertaleModCli
+        $cli new -o new.win
+        $cli load new.win -s smoke.csx -o modded.win
+        $cli info modded.win
+        $cli dump modded.win -o dump -c gml_Script_smoke
+        grep 1234 dump/CodeEntries/gml_Script_smoke.gml
+        EOF
+
+        env -i HOME=/root PATH=/usr/bin:/bin TERM=xterm \
+          proot -0 -r "$rootfs" -b /dev -b /proc -b /sys -w /root /bin/bash /root/smoke.sh </dev/null
+    - name: Upload
+      uses: actions/upload-artifact@v7
+      with:
+        name: UTMT_CLI-linux-arm64-proot
+        path: bin/UTMT_CLI-linux-arm64-proot.tar.gz
+        if-no-files-found: error

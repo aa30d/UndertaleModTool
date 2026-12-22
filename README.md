@@ -94,6 +94,16 @@ The following projects can be compiled:
 - Execute `dotnet publish <Project>` where `<Project>` is one of the projects listed above.
 You can also provide arguments for compiling, such as `--no-self-contained` or `-c release`. For a full list of arguments, consult the [Microsoft Documentation](https://docs.microsoft.com/dotnet/core/tools/dotnet-publish).
 
+#### Compiling For Termux (proot Ubuntu, arm64)
+Only the CLI can be built for this, as the GUI requires Windows. Inside a proot Ubuntu 24.04 or later:
+```bash
+apt update && apt install -y git dotnet-sdk-10.0
+./build-termux-arm64.sh
+./bin/UTMT_CLI-linux-arm64-proot/UndertaleModCli --help
+```
+The result is self-contained, so it can be copied to another arm64 device without installing .NET.
+The GC heap is capped at 7 GB, since the default reservation fails on Android with `GC heap initialization failed with error 0x8007000E`. If the error still occurs, set a lower limit in hexadecimal, e.g. `export DOTNET_GCHeapHardLimit=80000000` for 2 GB.
+
 # GameMaker Data File Format
 
 Interested in the file and instruction format research I've done while working on this? Check out the [Wiki](https://github.com/UnderminersTeam/UndertaleModTool/wiki)
