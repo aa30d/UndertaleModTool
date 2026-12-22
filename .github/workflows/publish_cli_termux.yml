@@ -41,7 +41,7 @@ jobs:
         if (limit > 7516192768) throw new Exception($"GC heap limit is not applied: {limit}");
 
         // Exercises the native ImageMagick library
-        using var image = new ImageMagick.MagickImage(ImageMagick.MagickColors.Red, 4, 4);
+        var image = new ImageMagick.MagickImage(ImageMagick.MagickColors.Red, 4, 4);
         if (image.ToByteArray(ImageMagick.MagickFormat.Png).Length == 0) throw new Exception("PNG encoding failed");
 
         CodeImportGroup group = new(Data);
