@@ -60,8 +60,21 @@ jobs:
         grep 1234 dump/CodeEntries/gml_Script_smoke.gml
         EOF
 
-        env -i HOME=/root PATH=/usr/bin:/bin TERM=xterm \
-          proot -0 -r "$rootfs" -b /dev -b /proc -b /sys -w /root /bin/bash /root/smoke.sh </dev/null
+        # Fails with the end of the output as an annotation, so that it's visible without opening the log
+        run() {
+          local name="$1"; shift
+          if ! "$@" </dev/null >"$name.log" 2>&1; then
+            cat "$name.log"
+            echo "::error title=$name::$(tail -n 40 "$name.log" | sed 's/%/%25/g' | sed -z 's/\n/%0A/g')"
+            return 1
+          fi
+          cat "$name.log"
+        }
+
+        cp -r "$rootfs/root" "$RUNNER_TEMP/docker-root"
+        run docker docker run --rm -v "$RUNNER_TEMP/docker-root:/root" ubuntu:24.04 bash /root/smoke.sh
+        run proot env -i HOME=/root PATH=/usr/bin:/bin TERM=xterm \
+          proot -0 -r "$rootfs" -b /dev -b /proc -b /sys -w /root /bin/bash /root/smoke.sh
     - name: Upload
       uses: actions/upload-artifact@v7
       with:
