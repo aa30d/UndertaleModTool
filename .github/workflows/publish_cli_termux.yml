@@ -86,27 +86,6 @@ jobs:
           "$RUNNER_TEMP/proot/src/proot" --kill-on-exit --link2symlink --sysvipc -L --change-id=0:0 \
           -r "$rootfs" -b /dev -b /proc -b /sys -w /root /bin/bash /root/smoke.sh
         echo "::notice title=proot::$(grep 'Virtual size' proot.log), $(grep 1234 proot.log | tail -n 1)"
-    - name: TEMP on-device build
-      if: always()
-      run: |
-        rootfs="$RUNNER_TEMP/rootfs"
-        git clone -q --recurse-submodules . "$RUNNER_TEMP/src" 2>/dev/null || cp -r . "$RUNNER_TEMP/src"
-        rm -rf "$RUNNER_TEMP/src/bin"; cp -r Underanalyzer/. "$RUNNER_TEMP/src/Underanalyzer/"
-        cp -r "$RUNNER_TEMP/src" "$rootfs/root/src"
-        find "$rootfs/root/src" -name obj -type d -prune -exec rm -rf {} +
-        cp /etc/resolv.conf "$rootfs/etc/resolv.conf"
-        cat > "$rootfs/root/build.sh" <<'EOF'
-        set -eux
-        cd /root/src
-        apt-get update -qq
-        DEBIAN_FRONTEND=noninteractive apt-get install -y -qq git dotnet-sdk-10.0
-        ./build-termux-arm64.sh
-        ./bin/UTMT_CLI-linux-arm64-proot/UndertaleModCli --help
-        EOF
-        if env -i HOME=/root PATH=/usr/sbin:/usr/bin:/sbin:/bin TERM=xterm \
-          "$RUNNER_TEMP/proot/src/proot" --kill-on-exit --link2symlink --sysvipc -L --change-id=0:0 \
-          -r "$rootfs" -b /dev -b /proc -b /sys -w /root /bin/bash /root/build.sh </dev/null >device.log 2>&1; then l=notice; else l=error; fi
-        echo "::$l title=device::took ${SECONDS}s %0A$(tail -n 40 device.log | cut -c1-300 | sed 's/%/%25/g' | sed -z 's/\n/%0A/g')"
     - name: Upload
       uses: actions/upload-artifact@v7
       with:
