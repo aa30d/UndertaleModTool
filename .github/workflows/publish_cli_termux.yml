@@ -30,7 +30,11 @@ jobs:
     - name: Smoke test under proot in a clean Ubuntu
       run: |
         sudo apt-get update
-        sudo apt-get install -y proot
+        # Same version as packaged by Termux; Ubuntu's own proot package segfaults on arm64
+        sudo apt-get install -y clang make libtalloc-dev
+        git clone -q --depth 1 --branch v5.1.107.105 https://github.com/termux/proot "$RUNNER_TEMP/proot"
+        make -C "$RUNNER_TEMP/proot/src" CC=clang proot
+
         rootfs="$RUNNER_TEMP/rootfs"
         mkdir "$rootfs"
         docker export "$(docker create ubuntu:24.04)" | tar -x -C "$rootfs" --exclude='dev/*'
@@ -39,6 +43,11 @@ jobs:
         cat > "$rootfs/root/smoke.csx" <<'EOF'
         long limit = GC.GetGCMemoryInfo().TotalAvailableMemoryBytes;
         if (limit > 7516192768) throw new Exception($"GC heap limit is not applied: {limit}");
+
+        // A 39-bit address space (512 GB) is common on Android, and the GC reserves 256 GB of it by default
+        long virtualSize = System.Diagnostics.Process.GetCurrentProcess().VirtualMemorySize64;
+        Console.WriteLine($"Virtual size: {virtualSize >> 30} GB");
+        if (virtualSize > 100L << 30) throw new Exception("Too much address space is reserved");
 
         // Exercises the native ImageMagick library
         var image = new ImageMagick.MagickImage(ImageMagick.MagickColors.Red, 4, 4);
@@ -74,7 +83,30 @@ jobs:
         cp -r "$rootfs/root" "$RUNNER_TEMP/docker-root"
         run docker docker run --rm -v "$RUNNER_TEMP/docker-root:/root" ubuntu:24.04 bash /root/smoke.sh
         run proot env -i HOME=/root PATH=/usr/bin:/bin TERM=xterm \
-          proot -0 -r "$rootfs" -b /dev -b /proc -b /sys -w /root /bin/bash /root/smoke.sh
+          "$RUNNER_TEMP/proot/src/proot" --kill-on-exit --link2symlink --sysvipc -L --change-id=0:0 \
+          -r "$rootfs" -b /dev -b /proc -b /sys -w /root /bin/bash /root/smoke.sh
+        echo "::notice title=proot::$(grep 'Virtual size' proot.log), $(grep 1234 proot.log | tail -n 1)"
+    - name: TEMP on-device build
+      if: always()
+      run: |
+        rootfs="$RUNNER_TEMP/rootfs"
+        git clone -q --recurse-submodules . "$RUNNER_TEMP/src" 2>/dev/null || cp -r . "$RUNNER_TEMP/src"
+        rm -rf "$RUNNER_TEMP/src/bin"; cp -r Underanalyzer/. "$RUNNER_TEMP/src/Underanalyzer/"
+        cp -r "$RUNNER_TEMP/src" "$rootfs/root/src"
+        find "$rootfs/root/src" -name obj -type d -prune -exec rm -rf {} +
+        cp /etc/resolv.conf "$rootfs/etc/resolv.conf"
+        cat > "$rootfs/root/build.sh" <<'EOF'
+        set -eux
+        cd /root/src
+        apt-get update -qq
+        DEBIAN_FRONTEND=noninteractive apt-get install -y -qq git dotnet-sdk-10.0
+        ./build-termux-arm64.sh
+        ./bin/UTMT_CLI-linux-arm64-proot/UndertaleModCli --help
+        EOF
+        if env -i HOME=/root PATH=/usr/sbin:/usr/bin:/sbin:/bin TERM=xterm \
+          "$RUNNER_TEMP/proot/src/proot" --kill-on-exit --link2symlink --sysvipc -L --change-id=0:0 \
+          -r "$rootfs" -b /dev -b /proc -b /sys -w /root /bin/bash /root/build.sh </dev/null >device.log 2>&1; then l=notice; else l=error; fi
+        echo "::$l title=device::took ${SECONDS}s %0A$(tail -n 40 device.log | cut -c1-300 | sed 's/%/%25/g' | sed -z 's/\n/%0A/g')"
     - name: Upload
       uses: actions/upload-artifact@v7
       with:
