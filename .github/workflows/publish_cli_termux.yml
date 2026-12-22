@@ -86,6 +86,30 @@ jobs:
           "$RUNNER_TEMP/proot/src/proot" --kill-on-exit --link2symlink --sysvipc -L --change-id=0:0 \
           -r "$rootfs" -b /dev -b /proc -b /sys -w /root /bin/bash /root/smoke.sh
         echo "::notice title=proot::$(grep 'Virtual size' proot.log), $(grep 1234 proot.log | tail -n 1)"
+    - name: TEMP diagnose CoreCLR path error
+      run: |
+        rootfs="$RUNNER_TEMP/rootfs"
+        mkdir -p "$rootfs/home/u"
+        cp bin/UTMT_CLI-linux-arm64-proot.tar.gz "$rootfs/home/u/"
+        cat > "$rootfs/home/u/t.sh" <<'EOF'
+        cd /home/u; n=UTMT_CLI-linux-arm64-proot; id -u
+        echo "links in archive: $(tar -tvzf $n.tar.gz | grep -c '^[hl]')"
+        echo "position: $(tar -tzf $n.tar.gz | grep -n libcoreclr.so) of $(tar -tzf $n.tar.gz | wc -l)"
+        tar -xzf $n.tar.gz; echo "tar exit $?"
+        ls -l $n/libcoreclr.so; sha256sum $n/libcoreclr.so
+        t() { echo "== $1"; ./$2/UndertaleModCli --version 2>&1 | head -5; }
+        t "extracted in proot as user" $n
+        mv $n moved; t "moved" moved
+        cp -r moved copied; t "copied" copied
+        mv copied/libcoreclr.so x.so; t "libcoreclr.so missing" copied
+        ln -s /nonexistent copied/libcoreclr.so; t "dangling symlink" copied
+        rm copied/libcoreclr.so; head -c 1000000 x.so > copied/libcoreclr.so; t "truncated file" copied
+        cp x.so copied/libcoreclr.so; t "file restored" copied
+        EOF
+        env -i HOME=/home/u PATH=/usr/bin:/bin TERM=xterm \
+          "$RUNNER_TEMP/proot/src/proot" --kill-on-exit --link2symlink --sysvipc -L --change-id=1000:1000 \
+          -r "$rootfs" -b /dev -b /proc -b /sys -w /home/u /bin/bash /home/u/t.sh </dev/null >diag.log 2>&1 || true
+        echo "::notice title=diag::$(sed 's/%/%25/g' diag.log | sed -z 's/\n/%0A/g')"
     - name: Upload
       uses: actions/upload-artifact@v7
       with:
